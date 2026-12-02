@@ -28,6 +28,17 @@ if (!competitionRows.length) {
 }
 
 const competitionState = competitionRows[0].state;
+if (
+  !competitionState.deadline ||
+  !Number.isFinite(
+    new Date(competitionState.deadline).getTime()
+  )
+) {
+  return res.status(409).json({
+    error: 'Selections are not open yet. Please try again once the fixture schedule is confirmed.'
+  });
+}
+    
 
 const deadlineReached =
   competitionState.deadlinePassed === true ||
@@ -139,10 +150,12 @@ if (
     (competition_state.state->>'roundProcessed')::boolean,
     false
   ) = false
-  AND (
-    NULLIF(competition_state.state->>'deadline', '') IS NULL
-    OR (competition_state.state->>'deadline')::timestamptz > clock_timestamp()
-  )
+  AND NULLIF(
+  competition_state.state->>'deadline', ''
+) IS NOT NULL
+AND (
+  competition_state.state->>'deadline'
+)::timestamptz > clock_timestamp()
   AND EXISTS (
     SELECT 1
     FROM jsonb_array_elements(
