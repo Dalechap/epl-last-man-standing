@@ -1,14 +1,16 @@
 {
   "cleanUrls": true,
   "trailingSlash": false,
-  "crons": [
-    {
+  "schedules": {
+    "auto-results": {
+      "schedule": "*/15 * * * *",
       "path": "/api/auto-results",
-      "schedule": "30 22 * * *"
+      "requestMethod": "GET"
     },
-    {
+    "notifications": {
+      "schedule": "*/30 * * * *",
       "path": "/api/notifications",
-      "schedule": "0 12 * * *"
+      "requestMethod": "GET"
     }
-  ]
+  }
 }
