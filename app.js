@@ -4120,7 +4120,7 @@ $('#reset').onclick = async () => {
     return;
   }
 
-  notice('New competition created. Registration is open.');
+  window.location.reload();
   render();
 };
 }
