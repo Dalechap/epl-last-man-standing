@@ -66,6 +66,67 @@ export default async function handler(req, res) {
 
     if (restarting) {
 
+      const startingRound = Number(incomingState.startRound);
+
+const apiKey = process.env.FOOTBALL_DATA_API_KEY;
+
+if (!apiKey) {
+  throw new Error('Football API key is missing');
+}
+
+const fixtureResponse = await fetch(
+  `https://api.football-data.org/v4/competitions/PL/matches?season=2026&matchday=${startingRound}`,
+  {
+    headers: {
+      'X-Auth-Token': apiKey
+    }
+  }
+);
+
+if (!fixtureResponse.ok) {
+  throw new Error('Could not load starting Matchweek fixtures');
+}
+
+const fixtureData = await fixtureResponse.json();
+const matches = fixtureData.matches || [];
+
+if (!matches.length) {
+  throw new Error('No fixtures available for starting Matchweek');
+}
+
+const fixtures = matches.map(match => ({
+  home: match.homeTeam.name,
+  away: match.awayTeam.name,
+  homeCrest: match.homeTeam.crest,
+  awayCrest: match.awayTeam.crest,
+  kickoff: match.utcDate
+}));
+
+const kickoffTimes = fixtures
+  .map(f => new Date(f.kickoff).getTime())
+  .filter(Number.isFinite);
+
+if (kickoffTimes.length !== fixtures.length) {
+  throw new Error('Invalid fixture kickoff times');
+}
+
+const firstKickoff = Math.min(...kickoffTimes);
+
+if (firstKickoff <= Date.now()) {
+  throw new Error('The starting Matchweek has already commenced');
+}
+
+incomingState.fixtures = {
+  [startingRound]: fixtures
+};
+
+incomingState.deadline =
+  new Date(firstKickoff).toISOString();
+
+incomingState.deadlinePassed = false;
+incomingState.registrationClosed = false;
+incomingState.participationFinalised = false;
+
 const profiles = await sql`
   SELECT name, pin
   FROM player_profiles
