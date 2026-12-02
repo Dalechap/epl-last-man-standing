@@ -44,29 +44,59 @@ export default async function handler(req, res) {
       });
     }
 
-    if (state.deadlinePassed === true) {
-      return res.status(200).json({
-        ok: true,
-        changed: false
-      });
-    }
-
-    state.deadlinePassed = true;
-
-    if (Number(state.round) === 4) {
-      state.registrationClosed = true;
-    }
-
-    await sql`
-      UPDATE competition_state
-      SET state = ${state},
-          updated_at = NOW()
-      WHERE id = 1
-    `;
+   const updatedRows = await sql`
+  UPDATE competition_state
+  SET state =
+    state || jsonb_build_object(
+      'deadlinePassed', true
+    ) ||
+    CASE
+      WHEN state->>'round' = state->>'startRound'
+      THEN jsonb_build_object(
+        'registrationClosed', true,
+        'participationFinalised', true,
+        'players',
+        COALESCE(
+          (
+            SELECT jsonb_agg(player ORDER BY ord)
+            FROM jsonb_array_elements(state->'players')
+              WITH ORDINALITY AS p(player, ord)
+            WHERE NULLIF(
+              player->'picks'->>(state->>'startRound'),
+              ''
+            ) IS NOT NULL
+          ),
+          '[]'::jsonb
+        )
+      )
+      ELSE '{}'::jsonb
+    END,
+    updated_at = NOW()
+  WHERE id = 1
+    AND state->>'round' = ${String(state.round)}
+    AND state->>'deadline' = ${state.deadline}
+    AND (state->>'deadline')::timestamptz <= NOW()
+    AND COALESCE(
+      (state->>'roundProcessed')::boolean, false
+    ) = false
+    AND (
+      COALESCE(
+        (state->>'deadlinePassed')::boolean, false
+      ) = false
+      OR (
+        state->>'round' = state->>'startRound'
+        AND COALESCE(
+          (state->>'participationFinalised')::boolean,
+          false
+        ) = false
+      )
+    )
+  RETURNING id
+`;
 
     return res.status(200).json({
       ok: true,
-      changed: true
+      changed: updatedRows.length > 0
     });
 
   } catch (error) {
