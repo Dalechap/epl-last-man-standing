@@ -56,6 +56,86 @@ export default async function handler(req, res) {
 
     let changed = false;
 
+// Recover missing or invalid selection deadline.
+if (
+  !state.deadline ||
+  !Number.isFinite(new Date(state.deadline).getTime())
+) {
+  const recoveryApiKey =
+    process.env.FOOTBALL_DATA_API_KEY;
+
+  if (!recoveryApiKey) {
+    throw new Error('Football API key is missing');
+  }
+
+  const recoveryResponse = await fetch(
+    `https://api.football-data.org/v4/competitions/PL/matches?season=2026&matchday=${state.round}`,
+    {
+      headers: {
+        'X-Auth-Token': recoveryApiKey
+      }
+    }
+  );
+
+  if (!recoveryResponse.ok) {
+    throw new Error('Deadline recovery failed');
+  }
+
+  const recoveryData = await recoveryResponse.json();
+  const matches = recoveryData.matches || [];
+
+  const kickoffTimes = matches.map(
+    match => new Date(match.utcDate).getTime()
+  );
+
+  if (
+    !matches.length ||
+    !kickoffTimes.every(Number.isFinite)
+  ) {
+    throw new Error('No valid fixture schedule available');
+  }
+
+  const recoveredDeadline =
+    new Date(Math.min(...kickoffTimes)).toISOString();
+
+  const recoveredRows = await sql`
+    UPDATE competition_state
+    SET state = jsonb_set(
+      state,
+      '{deadline}',
+      to_jsonb(${recoveredDeadline}::text)
+    ),
+    updated_at = NOW()
+    WHERE id = 1
+      AND state->>'round' = ${String(state.round)}
+      AND state->>'startRound' IS NOT DISTINCT FROM
+        ${state.startRound == null ? null : String(state.startRound)}::text
+      AND state->>'deadline' IS NOT DISTINCT FROM
+        ${state.deadline == null ? null : String(state.deadline)}::text
+      AND COALESCE(
+        (state->>'roundProcessed')::boolean,
+        false
+      ) = false
+    RETURNING state
+  `;
+
+  if (!recoveredRows.length) {
+    return res.status(200).json({
+      ok: true,
+      changed: false,
+      message: 'Competition changed during recovery'
+    });
+  }
+
+  Object.assign(state, recoveredRows[0].state);
+  changed = true;
+
+  console.log(
+    'Recovered selection deadline:',
+    state.deadline
+  );
+}
+    
     /*
       IMPORTANT:
       Close the deadline on the server if kickoff
