@@ -55,6 +55,7 @@ export default async function handler(req, res) {
     }
 
     let changed = false;
+let openedNextMatchweek = false;
 
 // Recover missing or invalid selection deadline.
 if (
@@ -424,7 +425,6 @@ if (survivors.length === 1) {
 // Automatically prepare the next Matchweek
 const nextRound = Number(state.round) + 1;
 
-  let openedNextMatchweek = false;
 
 try {
   const nextResponse = await fetch(
